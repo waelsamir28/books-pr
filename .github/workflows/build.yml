@@ -75,6 +75,13 @@ jobs:
           fi
           mkdir -p bundle/server/.data/pdfs
           cp -r scripts/windows-launcher bundle/windows-launcher
+          cp scripts/windows-launcher/init-db.mjs bundle/server/init-db.mjs
+
+          # Export schema SQL for first-run DB initialization in the packaged app.
+          docker run --rm --network host -e PGPASSWORD=postgres postgres:16 \
+            pg_dump --schema-only --no-owner --no-privileges \
+            -h 127.0.0.1 -U postgres app_db > bundle/server/init-schema.sql
+          echo "Exported init-schema.sql ($(wc -c < bundle/server/init-schema.sql) bytes)"
 
           DB_URL="${ALGBOOKS_DATABASE_URL:-}"
           if [ -z "$DB_URL" ]; then

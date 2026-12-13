@@ -66,6 +66,15 @@ namespace AlgBooksLauncher
             string serverDir = Path.GetDirectoryName(serverJs);
             string url = "http://localhost:" + port;
             Log("الرابط: " + url);
+
+            // Optional first-run DB initialization (applies bundled schema when DB is empty).
+            string initScript = Path.Combine(serverDir, "init-db.mjs");
+            if (File.Exists(initScript))
+            {
+                Log("فحص/تهيئة قاعدة البيانات...");
+                RunInitDb(nodeExe, initScript, serverDir);
+            }
+
             Log("");
             Log("جارٍ تشغيل الخادم... (أغلق هذه النافذة لإيقاف البرنامج)");
             Log("");
@@ -120,6 +129,44 @@ namespace AlgBooksLauncher
                 WaitForExit();
             }
             return code;
+        }
+
+        private static void RunInitDb(string nodeExe, string scriptPath, string workingDir)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = nodeExe;
+                psi.Arguments = Quote(scriptPath);
+                psi.WorkingDirectory = workingDir;
+                psi.UseShellExecute = false;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.CreateNoWindow = false;
+
+                Process proc = new Process();
+                proc.StartInfo = psi;
+                proc.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
+                {
+                    if (e.Data != null) Console.WriteLine(e.Data);
+                };
+                proc.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
+                {
+                    if (e.Data != null) Console.Error.WriteLine(e.Data);
+                };
+                proc.Start();
+                proc.BeginOutputReadLine();
+                proc.BeginErrorReadLine();
+                proc.WaitForExit();
+                if (proc.ExitCode != 0)
+                {
+                    Warn("تهيئة قاعدة البيانات انتهت بكود " + proc.ExitCode.ToString() + " (سيستمر التشغيل).");
+                }
+            }
+            catch (Exception ex)
+            {
+                Warn("تعذر تشغيل تهيئة قاعدة البيانات: " + ex.Message);
+            }
         }
 
         private static void LoadDotEnv(string path)
