@@ -62,6 +62,8 @@ jobs:
 
       - name: Prepare Windows standalone bundle
         shell: bash
+        env:
+          ALGBOOKS_DATABASE_URL: ${{ secrets.ALGBOOKS_DATABASE_URL }}
         run: |
           set -euo pipefail
           mkdir -p bundle/server
@@ -73,6 +75,25 @@ jobs:
           fi
           mkdir -p bundle/server/.data/pdfs
           cp -r scripts/windows-launcher bundle/windows-launcher
+
+          DB_URL="${ALGBOOKS_DATABASE_URL:-}"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="postgresql://postgres:postgres@127.0.0.1:5432/algbooks"
+            echo "ALGBOOKS_DATABASE_URL secret not set; using placeholder .env"
+          else
+            echo "Using ALGBOOKS_DATABASE_URL secret for packaged .env"
+          fi
+
+          cat > bundle/.env <<ENV
+          # ALG-BOOKS runtime configuration
+          # PostgreSQL connection string (required)
+          DATABASE_URL=${DB_URL}
+
+          # Server bind settings
+          PORT=3000
+          HOSTNAME=127.0.0.1
+          ENV
+
           cat > bundle/.env.example <<'ENV'
           # ALG-BOOKS runtime configuration
           # PostgreSQL connection string (required)
@@ -86,14 +107,15 @@ jobs:
           ALG-BOOKS (Windows portable package)
           ====================================
 
-          1) Install PostgreSQL and create a database (e.g. algbooks).
-          2) Copy .env.example to .env (next to ALG-BOOKS.exe) and set DATABASE_URL.
-          3) Run ALG-BOOKS.exe.
-          4) The app will open at http://localhost:3000
+          Quick start:
+          1) Unzip the package.
+          2) Run ALG-BOOKS.exe.
+          3) The app will open at http://localhost:3000
 
           Notes:
-          - This package bundles a portable Node.js runtime.
+          - This package bundles a portable Node.js runtime and the app server.
           - The app requires a reachable PostgreSQL database (DATABASE_URL in .env).
+          - If DATABASE_URL is not preconfigured, copy .env.example to .env and set it.
           - Uploaded PDF files are stored in server/.data/pdfs.
 
           Developer: Eng. Wael Elgammal  |  01222355769
