@@ -60,3 +60,112 @@ jobs:
           name: alg-books-web-build
           path: .next
           retention-days: 7
+
+      - name: Prepare Windows standalone bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p bundle/server
+          cp -r .next/standalone/. bundle/server/
+          mkdir -p bundle/server/.next/static
+          cp -r .next/static/. bundle/server/.next/static/
+          if [ -d public ]; then
+            cp -r public bundle/server/public
+          fi
+          mkdir -p bundle/server/.data/pdfs
+          cp -r scripts/windows-launcher bundle/windows-launcher
+          cat > bundle/.env.example <<'ENV'
+          # ALG-BOOKS runtime configuration
+          # PostgreSQL connection string (required)
+          DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/algbooks
+
+          # Server bind settings
+          PORT=3000
+          HOSTNAME=127.0.0.1
+          ENV
+          cat > bundle/README-RUN.txt <<'TXT'
+          ALG-BOOKS (Windows portable package)
+          ====================================
+
+          1) Install PostgreSQL and create a database (e.g. algbooks).
+          2) Copy .env.example to .env (next to ALG-BOOKS.exe) and set DATABASE_URL.
+          3) Run ALG-BOOKS.exe.
+          4) The app will open at http://localhost:3000
+
+          Notes:
+          - This package bundles a portable Node.js runtime.
+          - The app requires a reachable PostgreSQL database (DATABASE_URL in .env).
+          - Uploaded PDF files are stored in server/.data/pdfs.
+
+          Developer: Eng. Wael Elgammal  |  01222355769
+          TXT
+
+      - name: Upload standalone bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: alg-books-standalone-bundle
+          path: bundle
+          retention-days: 7
+
+  package-windows-exe:
+    name: Build Windows EXE
+    runs-on: windows-latest
+    needs: build
+    steps:
+      - name: Download standalone bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: alg-books-standalone-bundle
+          path: package
+
+      - name: Setup Node.js (for portable runtime version)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download portable Node.js runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $nodeVersion = (node -v).Trim()
+          $url = "https://nodejs.org/dist/$nodeVersion/node-$nodeVersion-win-x64.zip"
+          Write-Host "Downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile node.zip
+          Expand-Archive node.zip -DestinationPath node_tmp
+          $extracted = Get-ChildItem node_tmp | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path package/node | Out-Null
+          Copy-Item "$($extracted.FullName)/*" package/node -Recurse -Force
+          Write-Host "Bundled Node.js $nodeVersion"
+
+      - name: Compile ALG-BOOKS.exe launcher
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          if (!(Test-Path $csc)) {
+            $cmd = Get-Command csc.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $csc = $cmd.Source }
+          }
+          if (!(Test-Path $csc)) { throw "C# compiler (csc.exe) not found" }
+          Write-Host "Using compiler: $csc"
+          & $csc /nologo /target:exe /out:package\ALG-BOOKS.exe /optimize+ /platform:anycpu package\windows-launcher\Launcher.cs
+          if ($LASTEXITCODE -ne 0) { throw "Launcher compilation failed" }
+          Remove-Item -Recurse -Force package\windows-launcher
+          Write-Host "Built package\ALG-BOOKS.exe"
+
+      - name: Verify package contents
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (!(Test-Path "package/ALG-BOOKS.exe")) { throw "ALG-BOOKS.exe missing" }
+          if (!(Test-Path "package/server/server.js")) { throw "server/server.js missing" }
+          if (!(Test-Path "package/node/node.exe")) { throw "node/node.exe missing" }
+          Write-Host "Package contents:"
+          Get-ChildItem package | Select-Object Name, Length, Mode | Format-Table -AutoSize
+
+      - name: Upload Windows EXE package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ALG-BOOKS-Windows-EXE
+          path: package
+          retention-days: 30
