@@ -64,6 +64,7 @@ jobs:
         shell: bash
         env:
           ALGBOOKS_DATABASE_URL: ${{ secrets.ALGBOOKS_DATABASE_URL }}
+          ALGBOOKS_DATABASE_URL_INPUT: ${{ github.event.inputs.database_url }}
         run: |
           set -euo pipefail
           mkdir -p bundle/server
@@ -84,11 +85,16 @@ jobs:
           echo "Exported init-schema.sql ($(wc -c < bundle/server/init-schema.sql) bytes)"
 
           DB_URL="${ALGBOOKS_DATABASE_URL:-}"
+          DB_SOURCE="secret"
+          if [ -z "$DB_URL" ]; then
+            DB_URL="${ALGBOOKS_DATABASE_URL_INPUT:-}"
+            DB_SOURCE="workflow input"
+          fi
           if [ -z "$DB_URL" ]; then
             DB_URL="postgresql://postgres:postgres@127.0.0.1:5432/algbooks"
-            echo "ALGBOOKS_DATABASE_URL secret not set; using placeholder .env"
+            echo "No DATABASE_URL provided (secret/input); using placeholder .env"
           else
-            echo "Using ALGBOOKS_DATABASE_URL secret for packaged .env"
+            echo "Using DATABASE_URL from ${DB_SOURCE} for packaged .env"
           fi
 
           cat > bundle/.env <<ENV
